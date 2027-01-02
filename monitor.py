@@ -21,14 +21,13 @@ SEEN_FILE = "seen_news.json"
 TAIPEI_TZ = timezone(timedelta(hours=8))
 
 FALLBACK_MODELS = [
-    "gemini-3.8-flash",      # 更新為推薦的最新 flash 模型，替換 gemini-2.0-flash
-    "gemini-3.5-flash-lite", # 更新為推薦的最新 flash-lite 模型，替換 gemini-2.5-flash-lite
-    "gemini-1.5-flash",      # 替換因高需求不可用的 gemini-2.5-flash，使用一個穩定且廣泛可用的 flash 模型
+    "gemini-3.8-flash",      
+    "gemini-3.5-flash-lite", 
+    "gemini-1.5-flash",      
 ]
 
 LAKERS_RSS = "https://news.google.com/rss/search?q=Los+Angeles+Lakers+(NBA+OR+LeBron+OR+Davis+OR+Doncic+OR+Reaves+OR+trade+OR+injury)&hl=en-US&gl=US&ceid=US:en"
 
-# 過濾盜版直播 SEO 垃圾廣告與亂碼字元
 SPAM_KEYWORDS = [
     "livestream", "live stream", "free stream", "watch online", "reddit stream",
     "crackstreams", "buffstreams", "universitat", "1st quarter highlights", "2nd quarter highlights"
@@ -48,7 +47,6 @@ def is_spam_or_garbled(title: str) -> bool:
     title_lower = title.lower()
     if any(spam in title_lower for spam in SPAM_KEYWORDS):
         return True
-    # 偵測數學粗體/等寬 Unicode 亂碼字元（如 𝐋𝐈𝐕𝐄 𝓓 𝓡 𝓮 𝓮）
     if any(ord(ch) > 0x1D400 for ch in title):
         return True
     return False
@@ -59,26 +57,30 @@ def fetch_lakers_news(seen_ids: set) -> list:
     max_retries = 3
     retry_delay_seconds = 5
 
-    # Initialize res to None outside the loop, in case all retries fail
     res = None 
     for attempt in range(max_retries):
         try:
             res = requests.get(LAKERS_RSS, headers=headers, timeout=15)
-            res.raise_for_status()  # Check for HTTP errors like 503
-            break  # If successful, exit the retry loop
+            res.raise_for_status()
+            break
         except requests.exceptions.RequestException as e:
             print(f"⚠️ 請求 Google News RSS 失敗 (嘗試 {attempt + 1}/{max_retries}): {e}", flush=True)
             if attempt < max_retries - 1:
                 print(f"🔄 等待 {retry_delay_seconds} 秒後重試...", flush=True)
                 time.sleep(retry_delay_seconds)
             else:
-                # If all retries fail, log the error and return an empty list instead of re-raising
                 print("❌ 經過多次嘗試，無法從 Google News 獲取 RSS，本次跳過新聞抓取。", flush=True)
                 return []
 
-    # This part is only reached if 'break' was executed, meaning 'res' contains a valid response.
-    # If the loop completed all attempts and returned [], this part is skipped.
-    root = ET.fromstring(res.content)
+    if res is None:
+        return []
+
+    try:
+        root = ET.fromstring(res.content)
+    except Exception as parse_err:
+        print(f"❌ 解析 RSS XML 失敗: {parse_err}", flush=True)
+        return []
+
     for item in root.findall(".//item")[:20]:
         title = (item.findtext("title") or "").strip()
         link = (item.findtext("link") or "").strip()
